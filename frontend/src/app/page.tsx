@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 
 type Video = {
   id: string;
@@ -16,6 +16,7 @@ export default function Home() {
   const [downloadedIds, setDownloadedIds] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
   const [message, setMessage] = useState("");
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const getValidUrls = () => {
     return urlText.split(/[\n, ]+/)
@@ -58,11 +59,15 @@ export default function Home() {
 
     setDownloading(true);
     setMessage(`Downloading batch ${downloadIndex + 1} to ${downloadIndex + batch.length}...`);
+    
+    abortControllerRef.current = new AbortController();
+
     try {
       const res = await fetch("http://localhost:8000/api/download", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ urls, format }),
+        signal: abortControllerRef.current.signal
       });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
@@ -77,9 +82,25 @@ export default function Home() {
       setDownloadIndex(downloadIndex + 10);
       setMessage(data.message || `Successfully downloaded batch ${downloadIndex + 1} to ${downloadIndex + batch.length}!`);
     } catch (err: any) {
-      setMessage("Download failed: " + err.message);
+      if (err.name === 'AbortError') {
+        setMessage("Download cancelled by user.");
+      } else {
+        setMessage("Download failed: " + err.message);
+      }
     } finally {
       setDownloading(false);
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleCancel = async () => {
+    if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+    }
+    try {
+        await fetch("http://localhost:8000/api/cancel", { method: "POST" });
+    } catch (e) {
+        console.error("Failed to send cancel signal to backend", e);
     }
   };
 
@@ -153,20 +174,30 @@ export default function Home() {
               <div className="flex flex-col gap-4">
                 <p className="text-sm text-neutral-400 text-center font-medium">Ready to download items {downloadIndex + 1} to {downloadIndex + nextBatchSize}</p>
                 <div className="flex gap-4">
-                  <button
-                    onClick={() => handleDownloadBatch('video')}
-                    disabled={downloading}
-                    className="flex-1 bg-white hover:bg-neutral-200 text-black font-bold py-3 px-4 rounded-xl transition-all disabled:opacity-50 shadow-md hover:shadow-white/10 active:scale-95"
-                  >
-                    {downloading ? "Processing..." : `Download Next ${nextBatchSize} (MP4)`}
-                  </button>
-                  <button
-                    onClick={() => handleDownloadBatch('audio')}
-                    disabled={downloading}
-                    className="flex-1 bg-neutral-800 hover:bg-neutral-700 text-white font-bold py-3 px-4 rounded-xl transition-all disabled:opacity-50 shadow-md active:scale-95 border border-neutral-700"
-                  >
-                    {downloading ? "Processing..." : `Download Next ${nextBatchSize} (MP3)`}
-                  </button>
+                  {!downloading ? (
+                    <>
+                      <button
+                        onClick={() => handleDownloadBatch('video')}
+                        className="flex-1 bg-white hover:bg-neutral-200 text-black font-bold py-3 px-4 rounded-xl transition-all shadow-md hover:shadow-white/10 active:scale-95"
+                      >
+                        Download Next {nextBatchSize} (MP4)
+                      </button>
+                      <button
+                        onClick={() => handleDownloadBatch('audio')}
+                        className="flex-1 bg-neutral-800 hover:bg-neutral-700 text-white font-bold py-3 px-4 rounded-xl transition-all shadow-md active:scale-95 border border-neutral-700"
+                      >
+                        Download Next {nextBatchSize} (MP3)
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={handleCancel}
+                      className="flex-1 bg-red-600 hover:bg-red-500 text-white font-bold py-3 px-4 rounded-xl transition-all shadow-md hover:shadow-red-500/20 active:scale-95 flex items-center justify-center gap-2"
+                    >
+                      <span className="w-4 h-4 rounded-full bg-white animate-pulse"></span>
+                      Stop Downloading
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (

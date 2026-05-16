@@ -21,6 +21,19 @@ class DownloadRequest(BaseModel):
 class InfoRequest(BaseModel):
     urls: list[str]
 
+cancel_flag = False
+
+@app.post("/api/cancel")
+def cancel_download():
+    global cancel_flag
+    cancel_flag = True
+    return {"message": "Cancellation requested"}
+
+def progress_hook(d):
+    global cancel_flag
+    if cancel_flag:
+        raise Exception("Download cancelled by user")
+
 @app.post("/api/info")
 def get_video_info(req: InfoRequest):
     ydl_opts = {
@@ -67,12 +80,16 @@ def download_video(req: DownloadRequest):
     output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "downloads")
     os.makedirs(output_dir, exist_ok=True)
     
+    global cancel_flag
+    cancel_flag = False
+    
     import sys
     ydl_opts = {
         'outtmpl': os.path.join(output_dir, '%(title)s.%(ext)s'),
         'extractor_args': {'youtube': {'player_client': ['android', 'ios']}},
         'download_archive': os.path.join(output_dir, 'archive.txt'), # Skip already downloaded
         'concurrent_fragment_downloads': 10, # Limit simultaneous fragment downloads
+        'progress_hooks': [progress_hook],
     }
     
     if sys.platform == "win32":
