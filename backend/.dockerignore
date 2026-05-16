@@ -1,0 +1,7 @@
+venv
+downloads
+__pycache__
+ffmpeg_temp
+ffmpeg.exe
+ffprobe.exe
+ffmpeg.zip
